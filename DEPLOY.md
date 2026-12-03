@@ -205,9 +205,34 @@ RAM-based sizing handles this; on a laptop, raise `NEO4J_HEAP_MAX` before
 - Treat all loaded data as the directory data it is — this tool is for public /
   directory FHIR data, not PII/PHI.
 
-## Internal CMS note
+## Enterprise / CMS-internal VPC
+
+The AWS launcher works in an enterprise account that has **no default VPC and no
+public subnets** (as CMS accounts typically do). Pass an explicit subnet and skip
+the public IP; reach the box over SSM Session Manager instead of a public DNS:
+
+```bash
+deploy/aws/launch.sh \
+  --subnet-id subnet-XXXX \          # a private subnet with NAT egress (for apt/docker/data)
+  --no-public-ip \                    # no public IP
+  --iam-instance-profile MY_SSM_ROLE \# instance profile granting AmazonSSMManagedInstanceCore
+  --data-url https://.../state.tar.gz
+
+# then reach Neo4j Browser without any public ingress:
+aws ssm start-session --target <instance-id> \
+  --document-name AWS-StartPortForwardingSession \
+  --parameters '{"portNumber":["7474"],"localPortNumber":["7474"]}'
+```
+
+Requirements for this path: the subnet must have **egress** (NAT gateway or
+interface endpoints) so the box can `git clone`, `apt`/`docker pull`, and fetch
+data; and the instance profile must allow SSM so you can reach it without a public
+IP. `--subnet-id` derives the VPC automatically, so no default VPC is needed.
+
+## Internal CMS note (auto-spin-up)
 
 The ticket also envisions an internal flavor that spins up automatically each
-time a new NDJSON is exported from Foundry. That is a separate, credential-gated
-deployment effort layered on top of this bootstrap and is intentionally out of
-scope for this guide.
+time a new NDJSON is exported from Foundry. That event-driven automation (e.g. an
+S3/EventBridge trigger that launches the above and imports the fresh export) is a
+separate, credential-gated effort layered on top of this bootstrap and is not yet
+built — see NPDV-528.
